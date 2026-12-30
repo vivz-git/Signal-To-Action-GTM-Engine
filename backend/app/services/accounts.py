@@ -11,7 +11,7 @@ from sqlalchemy import asc, desc, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, Contact
-from app.models.intelligence import AccountScore, Signal
+from app.models.intelligence import AccountScore, ResearchReport, Signal
 from app.schemas.accounts import (
     AccountCreate,
     AccountDetailOut,
@@ -23,6 +23,7 @@ from app.schemas.accounts import (
     ContactOut,
 )
 from app.schemas.common import ImportRowError, PaginatedResponse
+from app.schemas.research import ResearchReportOut
 from app.schemas.scoring import AccountScoreOut
 from app.schemas.signals import SignalOut
 from app.services.audit import record_audit_log
@@ -343,6 +344,15 @@ def get_account_detail(db: Session, account_id: uuid.UUID) -> AccountDetailOut:
             AccountScore.is_current.is_(True),
         )
     )
+    latest_report = db.scalar(
+        select(ResearchReport)
+        .where(
+            ResearchReport.account_id == account_id,
+            ResearchReport.status == "completed",
+        )
+        .order_by(desc(ResearchReport.created_at), desc(ResearchReport.id))
+        .limit(1)
+    )
 
     base = AccountOut.model_validate(account).model_dump()
     return AccountDetailOut(
@@ -361,6 +371,9 @@ def get_account_detail(db: Session, account_id: uuid.UUID) -> AccountDetailOut:
         signal_count=int(signal_count),
         current_score=(
             AccountScoreOut.model_validate(current_score) if current_score is not None else None
+        ),
+        latest_report=(
+            ResearchReportOut.model_validate(latest_report) if latest_report is not None else None
         ),
     )
 

@@ -28,10 +28,8 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-signalpilot}:${POSTGRES_PASSWORD:-signalpilot_dev_password}@postgres:5432/${POSTGRES_DB:-signalpilot}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       AI_PROVIDER: ${AI_PROVIDER:-mock}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-30}
       AI_MAX_RETRIES: ${AI_MAX_RETRIES:-3}
       WEBHOOK_ENABLED: ${WEBHOOK_ENABLED:-false}
@@ -60,10 +58,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-signalpilot}:${POSTGRES_PASSWORD:-signalpilot_dev_password}@postgres:5432/${POSTGRES_DB:-signalpilot}
       AI_PROVIDER: ${AI_PROVIDER:-mock}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-30}
       AI_MAX_RETRIES: ${AI_MAX_RETRIES:-3}
       WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-2}

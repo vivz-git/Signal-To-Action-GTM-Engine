@@ -10,7 +10,7 @@ AI-powered B2B SaaS GTM Intelligence Platform: target-account CSV ingestion, buy
 - **Background Worker**: PostgreSQL-backed `WorkflowRun` worker (`FOR UPDATE SKIP LOCKED`, `lease_token` fencing, heartbeat & stale-job recovery)
 - **Database**: PostgreSQL 16
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, TanStack Query
-- **AI Abstraction**: `AI_PROVIDER=mock` (default, deterministic, no paid keys), `gemini` (`GEMINI_MODEL=gemini-3.8-flash`), or `openai` (`OPENAI_MODEL=gpt-4o-mini`)
+- **AI Abstraction**: `AI_PROVIDER=mock` (default, deterministic, no API keys) or `groq` (`GROQ_MODEL=openai/gpt-oss-120b`, free-tier OpenAI-compatible API)
 
 ## Local Windows Setup (Python 3.12)
 

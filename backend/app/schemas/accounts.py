@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from app.schemas.common import ImportRowError
+from app.schemas.research import ResearchReportOut
 from app.schemas.scoring import AccountScoreOut
 from app.schemas.signals import SignalOut
 from app.services.domain_norm import normalize_domain, normalize_http_url
@@ -167,12 +168,13 @@ class AccountListItemOut(AccountOut):
 
 
 class AccountDetailOut(AccountOut):
-    """Full account detail including contacts, recent signals, and current score."""
+    """Full account detail including contacts, recent signals, current score, and latest report."""
 
     contacts: list[ContactOut] = Field(default_factory=list)
     recent_signals: list[SignalOut] = Field(default_factory=list)
     signal_count: int = 0
     current_score: AccountScoreOut | None = None
+    latest_report: ResearchReportOut | None = None
 
 
 class AccountImportResult(BaseModel):

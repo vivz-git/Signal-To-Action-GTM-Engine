@@ -18,6 +18,7 @@ from app.schemas.accounts import (
     AccountUpdate,
 )
 from app.schemas.common import PaginatedResponse
+from app.schemas.research import ResearchReportOut
 from app.schemas.scoring import AccountScoreOut
 from app.services.account_scoring import list_account_scores, score_and_persist_account
 from app.services.accounts import (
@@ -29,7 +30,13 @@ from app.services.accounts import (
     list_accounts,
     update_account,
 )
+from app.services.ai.base import AIProviderConfigurationError
 from app.services.csv_utils import CSVFormatError, read_bounded_upload
+from app.services.research import (
+    ResearchGenerationError,
+    generate_and_persist_research,
+    list_account_reports,
+)
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
@@ -139,5 +146,37 @@ def list_account_scores_endpoint(
     """Return score history for an account, newest first."""
     try:
         return list_account_scores(db, account_id, page=page, page_size=page_size)
+    except AccountNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/{account_id}/research", response_model=ResearchReportOut)
+def generate_account_research_endpoint(
+    account_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> ResearchReportOut:
+    """Synchronously generate and persist an evidence-grounded AI research report."""
+    try:
+        return generate_and_persist_research(db, account_id)
+    except AccountNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AIProviderConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    except ResearchGenerationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.get("/{account_id}/reports", response_model=PaginatedResponse[ResearchReportOut])
+def list_account_reports_endpoint(
+    account_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> PaginatedResponse[ResearchReportOut]:
+    """Return saved AI research reports for an account, newest first."""
+    try:
+        return list_account_reports(db, account_id, page=page, page_size=page_size)
     except AccountNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

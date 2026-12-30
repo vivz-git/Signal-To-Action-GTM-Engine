@@ -28,12 +28,10 @@ class Settings(BaseSettings):
     )
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # AI Provider abstraction (runtime model independent of any IDE coding-agent model)
-    ai_provider: Literal["mock", "gemini", "openai"] = "mock"
-    gemini_model: str = "gemini-3.8-flash"
-    gemini_api_key: str = ""
-    openai_model: str = "gpt-4o-mini"
-    openai_api_key: str = ""
+    # AI Provider abstraction (free-tier only: mock default or Groq free plan)
+    ai_provider: Literal["mock", "groq"] = "mock"
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_api_key: str = ""
     ai_timeout_seconds: int = Field(default=30, ge=1, le=120)
     ai_max_retries: int = Field(default=3, ge=0, le=10)
 
