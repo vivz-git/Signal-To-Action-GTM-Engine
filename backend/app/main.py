@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.routes.accounts import router as accounts_router
 from app.api.routes.audit_logs import router as audit_logs_router
 from app.api.routes.demo import router as demo_router
+from app.api.routes.settings import router as settings_router
 from app.api.routes.signals import router as signals_router
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -42,6 +43,7 @@ app.include_router(accounts_router)
 app.include_router(signals_router)
 app.include_router(demo_router)
 app.include_router(audit_logs_router)
+app.include_router(settings_router)
 
 
 @app.middleware("http")
