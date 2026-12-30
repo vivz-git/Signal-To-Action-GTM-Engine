@@ -1,0 +1,4 @@
+domain,signal_type,observed_at,source_url,evidence_excerpt,confidence,ingestion_source
+https://www.quartz-commerce.example/careers,job_posting,2026-12-20T10:00:00Z,https://quartz-commerce.example/careers/gtm-systems-architect,[Synthetic Sample] Hiring GTM Systems Architect to automate account scoring and signal routing.,0.91,csv
+lumen-healthops.example,compliance_initiative,2026-12-15,https://lumen-healthops.example/security/hipaa-audit,[Synthetic Sample] Published annual enterprise security and audit readiness report.,0.79,csv
+apex-telemetry.example,product_launch,2026-12-10,https://apex-telemetry.example/changelog/otel-v2,[Synthetic Sample] Released OpenTelemetry v2 collector for enterprise observability teams.,0.85,csv

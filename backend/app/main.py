@@ -12,6 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.routes.accounts import router as accounts_router
+from app.api.routes.audit_logs import router as audit_logs_router
+from app.api.routes.demo import router as demo_router
+from app.api.routes.signals import router as signals_router
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.logging import configure_logging, get_logger
@@ -33,6 +37,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(accounts_router)
+app.include_router(signals_router)
+app.include_router(demo_router)
+app.include_router(audit_logs_router)
 
 
 @app.middleware("http")
