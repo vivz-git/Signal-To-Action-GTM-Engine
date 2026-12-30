@@ -18,6 +18,8 @@ from app.schemas.accounts import (
     AccountUpdate,
 )
 from app.schemas.common import PaginatedResponse
+from app.schemas.scoring import AccountScoreOut
+from app.services.account_scoring import list_account_scores, score_and_persist_account
 from app.services.accounts import (
     AccountNotFoundError,
     DuplicateAccountError,
@@ -113,3 +115,29 @@ def update_account_endpoint(
     except AccountNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return AccountOut.model_validate(account)
+
+
+@router.post("/{account_id}/score", response_model=AccountScoreOut)
+def score_account_endpoint(
+    account_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> AccountScoreOut:
+    """Run deterministic scoring for an account and persist the new current score."""
+    try:
+        return score_and_persist_account(db, account_id)
+    except AccountNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/{account_id}/scores", response_model=PaginatedResponse[AccountScoreOut])
+def list_account_scores_endpoint(
+    account_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> PaginatedResponse[AccountScoreOut]:
+    """Return score history for an account, newest first."""
+    try:
+        return list_account_scores(db, account_id, page=page, page_size=page_size)
+    except AccountNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

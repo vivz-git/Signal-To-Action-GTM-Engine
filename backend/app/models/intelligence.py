@@ -113,6 +113,12 @@ class AccountScore(Base):
     formula_version: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default=text("'v1'")
     )
+    config_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    input_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     is_current: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )

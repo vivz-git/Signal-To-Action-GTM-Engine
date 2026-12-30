@@ -11,7 +11,7 @@ from sqlalchemy import asc, desc, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, Contact
-from app.models.intelligence import Signal
+from app.models.intelligence import AccountScore, Signal
 from app.schemas.accounts import (
     AccountCreate,
     AccountDetailOut,
@@ -23,6 +23,7 @@ from app.schemas.accounts import (
     ContactOut,
 )
 from app.schemas.common import ImportRowError, PaginatedResponse
+from app.schemas.scoring import AccountScoreOut
 from app.schemas.signals import SignalOut
 from app.services.audit import record_audit_log
 from app.services.csv_utils import format_validation_error, parse_csv_rows
@@ -336,6 +337,12 @@ def get_account_detail(db: Session, account_id: uuid.UUID) -> AccountDetailOut:
     signal_count = (
         db.scalar(select(func.count(Signal.id)).where(Signal.account_id == account_id)) or 0
     )
+    current_score = db.scalar(
+        select(AccountScore).where(
+            AccountScore.account_id == account_id,
+            AccountScore.is_current.is_(True),
+        )
+    )
 
     base = AccountOut.model_validate(account).model_dump()
     return AccountDetailOut(
@@ -352,6 +359,9 @@ def get_account_detail(db: Session, account_id: uuid.UUID) -> AccountDetailOut:
             for s in signals
         ],
         signal_count=int(signal_count),
+        current_score=(
+            AccountScoreOut.model_validate(current_score) if current_score is not None else None
+        ),
     )
 
 
