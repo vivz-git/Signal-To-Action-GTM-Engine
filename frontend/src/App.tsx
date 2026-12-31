@@ -1,58 +1,65 @@
-import { useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "./components/layout/AppShell";
+import { ToastProvider } from "./components/ui/ToastProvider";
+import { AccountDetailPage } from "./pages/AccountDetailPage";
+import { AccountsPage } from "./pages/AccountsPage";
+import { ActionsPage } from "./pages/ActionsPage";
+import { AuditLogPage } from "./pages/AuditLogPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { ExportsPage } from "./pages/ExportsPage";
+import { ResearchPage } from "./pages/ResearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { SignalsPage } from "./pages/SignalsPage";
+import { WebhookEventsPage } from "./pages/WebhookEventsPage";
 
-interface HealthResponse {
-  status: string;
-  service: string;
-  env: string;
-  ai_provider: string;
+export function createAppQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 10_000,
+        retry: 1,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+const defaultQueryClient = createAppQueryClient();
 
-export function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch(`${API_BASE}/health`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<HealthResponse>;
-      })
-      .then(setHealth)
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Failed to reach API");
-      });
-  }, []);
-
+export function AppRoutes() {
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
-      <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-slate-900">SignalPilot</h1>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
-            Milestone 1 Foundation
-          </span>
-        </div>
-        <p className="mt-2 text-sm text-slate-600">
-          AI-powered B2B GTM Intelligence Platform (Local Single-User MVP)
-        </p>
-        <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
-          {health ? (
-            <div className="space-y-1 text-emerald-700">
-              <p className="font-medium">Backend Connected</p>
-              <p>
-                Service: {health.service} · Env: {health.env} · AI Provider: {health.ai_provider}
-              </p>
-            </div>
-          ) : error ? (
-            <p className="text-amber-700">API status unavailable: {error}</p>
-          ) : (
-            <p className="text-slate-500">Checking backend health…</p>
-          )}
-        </div>
-      </div>
-    </div>
+    <AppShell>
+      <Routes>
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+        <Route path="/accounts/:accountId" element={<AccountDetailPage />} />
+        <Route path="/signals" element={<SignalsPage />} />
+        <Route path="/research" element={<ResearchPage />} />
+        <Route path="/actions" element={<ActionsPage />} />
+        <Route path="/exports" element={<ExportsPage />} />
+        <Route path="/webhook-events" element={<WebhookEventsPage />} />
+        <Route path="/audit-log" element={<AuditLogPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AppShell>
+  );
+}
+
+export function App({
+  queryClient = defaultQueryClient,
+}: {
+  queryClient?: QueryClient;
+}) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
   );
 }
 
