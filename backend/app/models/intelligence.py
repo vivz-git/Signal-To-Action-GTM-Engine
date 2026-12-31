@@ -171,7 +171,21 @@ class RoutingAction(Base):
 
     __tablename__ = "routing_actions"
     __table_args__ = (
+        CheckConstraint(
+            "priority IN ('high', 'medium', 'low')",
+            name="ck_routing_actions_priority",
+        ),
+        CheckConstraint(
+            "review_status IN ('pending_review', 'approved', 'dismissed')",
+            name="ck_routing_actions_review_status",
+        ),
         Index("ix_routing_actions_review_created", "review_status", desc("created_at")),
+        Index(
+            "ix_routing_actions_status_priority_created",
+            "review_status",
+            "priority",
+            desc("created_at"),
+        ),
         Index("ix_routing_actions_dispatch_status", "dispatch_status"),
     )
 
@@ -189,6 +203,9 @@ class RoutingAction(Base):
     )
     recommended_owner: Mapped[str] = mapped_column(String(255), nullable=False)
     recommended_action: Mapped[str] = mapped_column(String(120), nullable=False)
+    priority: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'medium'")
+    )
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
     review_status: Mapped[str] = mapped_column(
         String(40), nullable=False, server_default=text("'pending_review'")

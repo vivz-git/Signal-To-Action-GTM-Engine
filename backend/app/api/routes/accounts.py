@@ -5,7 +5,17 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -19,6 +29,7 @@ from app.schemas.accounts import (
 )
 from app.schemas.common import PaginatedResponse
 from app.schemas.research import ResearchJobOut, ResearchReportOut
+from app.schemas.routing import RoutingActionGenerateRequest, RoutingActionMaterializeResult
 from app.schemas.scoring import AccountScoreOut
 from app.services.account_scoring import list_account_scores, score_and_persist_account
 from app.services.accounts import (
@@ -38,6 +49,11 @@ from app.services.research_jobs import (
     WorkflowJobNotFoundError,
     enqueue_account_research_job,
     get_account_research_job,
+)
+from app.services.routing_actions import (
+    ResearchReportNotCompletedError,
+    ResearchReportNotFoundError,
+    materialize_actions_from_report,
 )
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -198,3 +214,29 @@ def list_account_reports_endpoint(
         return list_account_reports(db, account_id, page=page, page_size=page_size)
     except AccountNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{account_id}/routing-actions/from-report",
+    response_model=RoutingActionMaterializeResult,
+)
+def materialize_account_routing_actions_endpoint(
+    account_id: uuid.UUID,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    payload: RoutingActionGenerateRequest | None = None,
+) -> RoutingActionMaterializeResult:
+    """Idempotently materialize suggested_next_actions from a completed ResearchReport."""
+    report_id = payload.research_report_id if payload is not None else None
+    try:
+        result = materialize_actions_from_report(
+            db, account_id, research_report_id=report_id
+        )
+    except (AccountNotFoundError, ResearchReportNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ResearchReportNotCompletedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    response.status_code = (
+        status.HTTP_201_CREATED if result.created_count > 0 else status.HTTP_200_OK
+    )
+    return result
