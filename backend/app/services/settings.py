@@ -12,6 +12,8 @@ from app.models.operations import WorkspaceSetting
 from app.schemas.settings import (
     ICPProfileConfig,
     ICPProfileResponse,
+    RoutingRulesConfig,
+    RoutingRulesResponse,
     ScoringConfig,
     ScoringConfigResponse,
 )
@@ -19,6 +21,7 @@ from app.services.audit import record_audit_log
 
 ICP_SETTING_KEY = "icp_profile"
 SCORING_SETTING_KEY = "scoring_config"
+ROUTING_RULES_SETTING_KEY = "routing_rules"
 
 
 def _get_or_init_setting(
@@ -144,5 +147,39 @@ def update_scoring_config(
     )
     return ScoringConfigResponse(
         config=ScoringConfig.model_validate(row.value_json),
+        updated_at=row.updated_at,
+    )
+
+
+def get_routing_rules(db: Session) -> RoutingRulesResponse:
+    """Return current deterministic GTM routing rules from PostgreSQL (seeding default if absent)."""
+    default_cfg = RoutingRulesConfig()
+    row = _get_or_init_setting(
+        db,
+        key=ROUTING_RULES_SETTING_KEY,
+        default_payload=default_cfg.model_dump(mode="json"),
+    )
+    return RoutingRulesResponse(
+        config=RoutingRulesConfig.model_validate(row.value_json),
+        updated_at=row.updated_at,
+    )
+
+
+def update_routing_rules(
+    db: Session,
+    payload: RoutingRulesConfig,
+    *,
+    actor: str = "operator",
+) -> RoutingRulesResponse:
+    """Atomically persist validated routing rules configuration and record an audit event."""
+    row = _upsert_setting(
+        db,
+        key=ROUTING_RULES_SETTING_KEY,
+        serialized=payload.model_dump(mode="json"),
+        event_type="routing_rules_updated",
+        actor=actor,
+    )
+    return RoutingRulesResponse(
+        config=RoutingRulesConfig.model_validate(row.value_json),
         updated_at=row.updated_at,
     )

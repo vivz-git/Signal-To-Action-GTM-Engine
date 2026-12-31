@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
-from app.models.intelligence import ResearchReport, RoutingAction
+from app.models.intelligence import AccountScore, ResearchReport, RoutingAction
 from app.schemas.common import PaginatedResponse
 from app.schemas.research import ResearchStructuredOutput
 from app.schemas.routing import (
@@ -20,9 +20,12 @@ from app.schemas.routing import (
     RoutingActionMaterializeResult,
     RoutingActionOut,
     RoutingActionReviewRequest,
+    RoutingActionRouteRequest,
 )
 from app.services.accounts import AccountNotFoundError
 from app.services.audit import record_audit_log
+from app.services.routing_rules import evaluate_routing_decision
+from app.services.settings import get_routing_rules
 
 EVIDENCE_REVIEW_DESTINATION = "evidence-review-queue"
 PENDING_ROUTING_OWNER = "pending-routing"
@@ -42,6 +45,14 @@ class RoutingActionNotFoundError(LookupError):
 
 class InvalidReviewTransitionError(RuntimeError):
     """Raised when an approve/dismiss transition violates pending_review preconditions."""
+
+
+class InvalidRoutingStateError(RuntimeError):
+    """Raised when attempting to route an action whose review_status is not approved."""
+
+
+class InsufficientEvidenceSafeguardError(RuntimeError):
+    """Raised when an owner override attempts to bypass the insufficient-evidence safeguard."""
 
 
 def _resolve_target_report(
@@ -326,3 +337,174 @@ def dismiss_routing_action(
 ) -> RoutingActionOut:
     """Dismiss a pending_review RoutingAction."""
     return _review_routing_action(db, action_id, target_status="dismissed", payload=payload)
+
+
+def route_approved_action(
+    db: Session,
+    action_id: uuid.UUID,
+    payload: RoutingActionRouteRequest | None = None,
+) -> RoutingActionOut:
+    """Deterministically route an approved RoutingAction with atomic persistence and audit.
+
+    Loads or initializes RoutingRulesConfig before acquiring the row lock so no
+    intermediate settings commit can release the SELECT FOR UPDATE lock prematurely.
+    """
+    req = payload or RoutingActionRouteRequest()
+    config = get_routing_rules(db).config
+
+    action = db.scalar(
+        select(RoutingAction)
+        .where(RoutingAction.id == action_id)
+        .with_for_update()
+    )
+    if action is None:
+        raise RoutingActionNotFoundError(f"RoutingAction {action_id} not found")
+
+    if action.review_status != "approved":
+        raise InvalidRoutingStateError(
+            f"Cannot route RoutingAction {action_id} with review_status "
+            f"{action.review_status!r}; action must be 'approved' first"
+        )
+
+    account = db.get(Account, action.account_id)
+    if account is None:
+        raise AccountNotFoundError(f"Account {action.account_id} not found")
+
+    report = (
+        db.get(ResearchReport, action.research_report_id)
+        if action.research_report_id is not None
+        else None
+    )
+    source_report_missing = report is None
+    source_report_status = report.status if report is not None else None
+    report_insufficient_evidence = (
+        report.insufficient_evidence
+        if (report is not None and report.status == "completed")
+        else None
+    )
+
+    current_score = db.scalar(
+        select(AccountScore)
+        .where(
+            AccountScore.account_id == account.id,
+            AccountScore.is_current.is_(True),
+        )
+        .order_by(desc(AccountScore.scored_at), desc(AccountScore.id))
+        .limit(1)
+    )
+
+    decision = evaluate_routing_decision(
+        recommended_action=action.recommended_action,
+        employee_count=account.employee_count,
+        report_insufficient_evidence=report_insufficient_evidence,
+        source_report_missing=source_report_missing,
+        score_priority_tier=current_score.priority_tier if current_score else None,
+        score_total=current_score.total_score if current_score else None,
+        config=config,
+        source_report_status=source_report_status,
+    )
+
+    if (
+        decision.safeguard_triggered
+        and req.override_owner is not None
+        and req.override_owner != config.evidence_review_owner
+    ):
+        raise InsufficientEvidenceSafeguardError(
+            f"Insufficient-evidence safeguard prevents overriding owner to "
+            f"{req.override_owner!r}; action must remain routed to "
+            f"{config.evidence_review_owner!r}"
+        )
+
+    override_applied = req.override_owner is not None
+    final_owner = req.override_owner if override_applied else decision.assigned_owner
+    final_queue = decision.routing_queue
+
+    is_reroute = action.routing_queue is not None or bool(action.routing_explanation)
+    previous_owner = action.recommended_owner
+    previous_queue = action.routing_queue
+    previous_explanation = (
+        dict(action.routing_explanation) if action.routing_explanation else None
+    )
+
+    now_utc = datetime.now(UTC)
+    explanation_text = decision.explanation
+    if override_applied:
+        explanation_text = (
+            f"{explanation_text} Manual owner override applied by {req.routed_by} "
+            f"to {final_owner!r} (reason: {req.override_reason})."
+        )
+
+    explanation_snapshot: dict[str, object] = {
+        "assigned_owner": final_owner,
+        "routing_queue": final_queue,
+        "rule_owner": decision.assigned_owner,
+        "rule_queue": decision.routing_queue,
+        "matched_rule": decision.matched_rule,
+        "rule_version": decision.rule_version,
+        "recommended_action": action.recommended_action,
+        "source_report_missing": decision.source_report_missing,
+        "source_report_unavailable": decision.source_report_unavailable,
+        "source_report_unavailable_reason": decision.source_report_unavailable_reason,
+        "source_report_status": decision.source_report_status,
+        "unknown_employee_fallback": decision.unknown_employee_fallback,
+        "inputs": {
+            "employee_count": account.employee_count,
+            "enterprise_employee_threshold": config.enterprise_employee_threshold,
+            "score_priority_tier": current_score.priority_tier if current_score else None,
+            "score_total": current_score.total_score if current_score else None,
+            "insufficient_evidence": report_insufficient_evidence,
+            "research_report_id": (
+                str(action.research_report_id) if action.research_report_id else None
+            ),
+            "research_report_status": decision.source_report_status,
+        },
+        "safeguard": {
+            "triggered": decision.safeguard_triggered,
+            "reason": decision.safeguard_reason,
+        },
+        "override": {
+            "applied": override_applied,
+            "owner": req.override_owner if override_applied else None,
+            "reason": req.override_reason if override_applied else None,
+        },
+        "rerouted": is_reroute,
+        "routed_by": req.routed_by,
+        "routed_at": now_utc.isoformat(),
+        "explanation": explanation_text,
+    }
+
+    action.recommended_owner = final_owner
+    action.routing_queue = final_queue
+    action.routing_explanation = explanation_snapshot
+
+    audit_details: dict[str, object] = {
+        "previous_owner": previous_owner,
+        "previous_queue": previous_queue,
+        "assigned_owner": final_owner,
+        "routing_queue": final_queue,
+        "matched_rule": decision.matched_rule,
+        "rule_version": decision.rule_version,
+        "safeguard_triggered": decision.safeguard_triggered,
+        "source_report_missing": decision.source_report_missing,
+        "source_report_unavailable": decision.source_report_unavailable,
+        "source_report_status": decision.source_report_status,
+        "score_priority_tier": current_score.priority_tier if current_score else None,
+        "override_applied": override_applied,
+        "override_reason": req.override_reason if override_applied else None,
+        "rerouted": is_reroute,
+    }
+    if is_reroute and previous_explanation is not None:
+        audit_details["previous_explanation"] = previous_explanation
+
+    record_audit_log(
+        db,
+        actor=req.routed_by,
+        event_type="routing_action_rerouted" if is_reroute else "routing_action_routed",
+        entity_type="routing_action",
+        entity_id=str(action.id),
+        account_id=action.account_id,
+        details=audit_details,
+    )
+    db.commit()
+    db.refresh(action)
+    return RoutingActionOut.model_validate(action)

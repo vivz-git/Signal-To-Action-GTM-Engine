@@ -15,14 +15,19 @@ from app.schemas.routing import (
     ReviewStatus,
     RoutingActionOut,
     RoutingActionReviewRequest,
+    RoutingActionRouteRequest,
 )
+from app.services.accounts import AccountNotFoundError
 from app.services.routing_actions import (
+    InsufficientEvidenceSafeguardError,
     InvalidReviewTransitionError,
+    InvalidRoutingStateError,
     RoutingActionNotFoundError,
     approve_routing_action,
     dismiss_routing_action,
     get_routing_action,
     list_routing_actions,
+    route_approved_action,
 )
 
 router = APIRouter(prefix="/api/routing-actions", tags=["routing-actions"])
@@ -95,4 +100,19 @@ def dismiss_routing_action_endpoint(
     except RoutingActionNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except InvalidReviewTransitionError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/{action_id}/route", response_model=RoutingActionOut)
+def route_routing_action_endpoint(
+    action_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    payload: RoutingActionRouteRequest | None = None,
+) -> RoutingActionOut:
+    """Deterministically route or reroute an approved RoutingAction."""
+    try:
+        return route_approved_action(db, action_id, payload)
+    except (RoutingActionNotFoundError, AccountNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (InvalidRoutingStateError, InsufficientEvidenceSafeguardError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

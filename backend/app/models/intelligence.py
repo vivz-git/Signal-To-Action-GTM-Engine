@@ -206,6 +206,10 @@ class RoutingAction(Base):
     priority: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'medium'")
     )
+    routing_queue: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    routing_explanation: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
     review_status: Mapped[str] = mapped_column(
         String(40), nullable=False, server_default=text("'pending_review'")

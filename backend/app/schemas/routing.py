@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ActionPriority = Literal["high", "medium", "low"]
 ReviewStatus = Literal["pending_review", "approved", "dismissed"]
@@ -49,6 +49,56 @@ class RoutingActionReviewRequest(BaseModel):
         return cleaned or None
 
 
+class RoutingActionRouteRequest(BaseModel):
+    """Request payload for deterministic routing of an approved RoutingAction.
+
+    Note: Because this local MVP has no authentication, ``routed_by`` is an
+    operator-supplied display/audit label rather than verified identity or auth.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    routed_by: str = Field(default="operator", min_length=1, max_length=120)
+    override_owner: str | None = Field(default=None, max_length=120)
+    override_reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("routed_by")
+    @classmethod
+    def clean_routed_by(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("routed_by must not be blank")
+        return cleaned
+
+    @field_validator("override_owner")
+    @classmethod
+    def clean_override_owner(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("override_owner must not be blank when supplied")
+        if len(cleaned) > 120:
+            raise ValueError("override_owner must be at most 120 characters")
+        return cleaned
+
+    @field_validator("override_reason")
+    @classmethod
+    def clean_override_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def validate_override_reason_pair(self) -> RoutingActionRouteRequest:
+        if self.override_owner is not None and not self.override_reason:
+            raise ValueError("override_reason is required when override_owner is supplied")
+        if self.override_owner is None and self.override_reason is not None:
+            raise ValueError("override_reason cannot be supplied without override_owner")
+        return self
+
+
 class RoutingActionOut(BaseModel):
     """Serialized RoutingAction record."""
 
@@ -60,6 +110,8 @@ class RoutingActionOut(BaseModel):
     recommended_owner: str
     recommended_action: str
     priority: str
+    routing_queue: str | None = None
+    routing_explanation: dict[str, Any] = Field(default_factory=dict)
     rationale: str
     review_status: str
     reviewed_by: str | None = None

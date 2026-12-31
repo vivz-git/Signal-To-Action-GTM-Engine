@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.signals import ALLOWED_SIGNAL_TYPES
 
@@ -265,4 +265,86 @@ class ScoringConfigResponse(BaseModel):
     """API response wrapping persisted scoring config and update timestamp."""
 
     config: ScoringConfig
+    updated_at: datetime | None = None
+
+
+def _clean_nonblank_label(value: str, field_name: str, *, max_length: int = 120) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError(f"{field_name} must not be blank")
+    if len(cleaned) > max_length:
+        raise ValueError(f"{field_name} must be at most {max_length} characters")
+    return cleaned
+
+
+class RoutingRulesConfig(BaseModel):
+    """Configurable deterministic M4-B GTM routing thresholds, owners, and queues."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rule_version: Literal["v1"] = "v1"
+    enterprise_employee_threshold: int = Field(default=500, ge=1, le=10_000_000)
+    enterprise_ae_owner: str = Field(default="ae-enterprise", min_length=1, max_length=120)
+    enterprise_ae_queue: str = Field(default="enterprise_ae_queue", min_length=1, max_length=120)
+    midmarket_ae_owner: str = Field(default="ae-midmarket", min_length=1, max_length=120)
+    midmarket_ae_queue: str = Field(default="midmarket_ae_queue", min_length=1, max_length=120)
+    sdr_owner: str = Field(default="sdr-outbound", min_length=1, max_length=120)
+    sdr_queue: str = Field(default="sdr_queue", min_length=1, max_length=120)
+    nurture_owner: str = Field(default="growth-nurture", min_length=1, max_length=120)
+    nurture_queue: str = Field(default="nurture_queue", min_length=1, max_length=120)
+    evidence_review_owner: str = Field(
+        default="evidence-review-queue", min_length=1, max_length=120
+    )
+    evidence_review_queue: str = Field(
+        default="evidence_review_queue", min_length=1, max_length=120
+    )
+
+    @field_validator(
+        "enterprise_ae_owner",
+        "enterprise_ae_queue",
+        "midmarket_ae_owner",
+        "midmarket_ae_queue",
+        "sdr_owner",
+        "sdr_queue",
+        "nurture_owner",
+        "nurture_queue",
+        "evidence_review_owner",
+        "evidence_review_queue",
+    )
+    @classmethod
+    def validate_destination_label(cls, value: str, info) -> str:
+        return _clean_nonblank_label(value, info.field_name, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_evidence_review_isolation(self) -> RoutingRulesConfig:
+        sales_owners = {
+            self.enterprise_ae_owner.lower(),
+            self.midmarket_ae_owner.lower(),
+            self.sdr_owner.lower(),
+            self.nurture_owner.lower(),
+        }
+        if self.evidence_review_owner.lower() in sales_owners:
+            raise ValueError(
+                "evidence_review_owner must be distinct from enterprise_ae_owner, "
+                "midmarket_ae_owner, sdr_owner, and nurture_owner"
+            )
+
+        sales_queues = {
+            self.enterprise_ae_queue.lower(),
+            self.midmarket_ae_queue.lower(),
+            self.sdr_queue.lower(),
+            self.nurture_queue.lower(),
+        }
+        if self.evidence_review_queue.lower() in sales_queues:
+            raise ValueError(
+                "evidence_review_queue must be distinct from enterprise_ae_queue, "
+                "midmarket_ae_queue, sdr_queue, and nurture_queue"
+            )
+        return self
+
+
+class RoutingRulesResponse(BaseModel):
+    """API response wrapping persisted M4-B routing rules and update timestamp."""
+
+    config: RoutingRulesConfig
     updated_at: datetime | None = None

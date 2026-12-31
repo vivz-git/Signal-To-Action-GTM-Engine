@@ -11,13 +11,17 @@ from app.core.database import get_db
 from app.schemas.settings import (
     ICPProfileConfig,
     ICPProfileResponse,
+    RoutingRulesConfig,
+    RoutingRulesResponse,
     ScoringConfig,
     ScoringConfigResponse,
 )
 from app.services.settings import (
     get_icp_profile,
+    get_routing_rules,
     get_scoring_config,
     update_icp_profile,
+    update_routing_rules,
     update_scoring_config,
 )
 
@@ -56,3 +60,20 @@ def update_scoring_config_endpoint(
 ) -> ScoringConfigResponse:
     """Update persisted deterministic scoring configuration."""
     return update_scoring_config(db, payload)
+
+
+@router.get("/routing", response_model=RoutingRulesResponse)
+def get_routing_rules_endpoint(
+    db: Annotated[Session, Depends(get_db)],
+) -> RoutingRulesResponse:
+    """Get persisted deterministic GTM routing rules configuration."""
+    return get_routing_rules(db)
+
+
+@router.put("/routing", response_model=RoutingRulesResponse)
+def update_routing_rules_endpoint(
+    payload: RoutingRulesConfig,
+    db: Annotated[Session, Depends(get_db)],
+) -> RoutingRulesResponse:
+    """Update persisted deterministic GTM routing rules configuration."""
+    return update_routing_rules(db, payload)
