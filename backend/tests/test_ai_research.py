@@ -31,6 +31,7 @@ from app.services.ai.factory import get_ai_provider
 from app.services.ai.groq_provider import GROQ_RESEARCH_JSON_SCHEMA, GroqAIProvider
 from app.services.ai.mock_provider import MockAIProvider
 from app.services.research import ResearchGenerationError, generate_and_persist_research
+from app.worker import run_once
 
 
 def _sample_context(*, with_signal: bool = True) -> ResearchContext:
@@ -313,10 +314,14 @@ def test_research_api_grounding_score_immutability_and_retrieval(
     # Score account first and snapshot deterministic values
     score_before = client.post(f"/api/accounts/{acc['id']}/score").json()
 
-    # Generate research using default MockAIProvider without any API keys
-    r1 = client.post(f"/api/accounts/{acc['id']}/research")
-    assert r1.status_code == 200
-    body = r1.json()
+    # Enqueue research via POST (202 Accepted) and run background worker with MockAIProvider
+    enqueue_res = client.post(f"/api/accounts/{acc['id']}/research")
+    assert enqueue_res.status_code == 202
+    assert run_once(db_session, worker_id="test-m3c-worker") is True
+
+    reports_after = client.get(f"/api/accounts/{acc['id']}/reports").json()
+    assert reports_after["total"] == 1
+    body = reports_after["items"][0]
     assert body["provider_name"] == "mock"
     assert body["model_name"] == "deterministic-mock-v1"
     assert body["status"] == "completed"
@@ -440,16 +445,14 @@ def test_insufficient_evidence_requires_single_qualifying_signal_and_server_cont
         "/api/accounts",
         json={"company_name": "Zero Signals", "domain": "zero-signals.example"},
     ).json()
-    zero_res = client.post(f"/api/accounts/{zero_acc['id']}/research")
-    assert zero_res.status_code == 200
-    zero_body = zero_res.json()
-    assert zero_body["insufficient_evidence"] is True
-    assert zero_body["cited_signal_ids"] == []
+    zero_report = generate_and_persist_research(db_session, uuid.UUID(zero_acc["id"]))
+    assert zero_report.insufficient_evidence is True
+    assert zero_report.cited_signal_ids == []
     assert any(
         "No valid observed buying signals" in g
-        for g in zero_body["structured_output"]["evidence_gaps"]
+        for g in zero_report.structured_output.evidence_gaps
     )
-    assert zero_body["structured_output"]["suggested_next_actions"] == [
+    assert [a.model_dump() for a in zero_report.structured_output.suggested_next_actions] == [
         {
             "action_type": "human_evidence_review",
             "rationale": (

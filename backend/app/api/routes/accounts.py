@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -18,7 +18,7 @@ from app.schemas.accounts import (
     AccountUpdate,
 )
 from app.schemas.common import PaginatedResponse
-from app.schemas.research import ResearchReportOut
+from app.schemas.research import ResearchJobOut, ResearchReportOut
 from app.schemas.scoring import AccountScoreOut
 from app.services.account_scoring import list_account_scores, score_and_persist_account
 from app.services.accounts import (
@@ -30,12 +30,14 @@ from app.services.accounts import (
     list_accounts,
     update_account,
 )
-from app.services.ai.base import AIProviderConfigurationError
 from app.services.csv_utils import CSVFormatError, read_bounded_upload
-from app.services.research import (
-    ResearchGenerationError,
-    generate_and_persist_research,
-    list_account_reports,
+from app.services.research import list_account_reports
+from app.services.research_jobs import (
+    IdempotencyConflictError,
+    InvalidIdempotencyKeyError,
+    WorkflowJobNotFoundError,
+    enqueue_account_research_job,
+    get_account_research_job,
 )
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -150,22 +152,38 @@ def list_account_scores_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
-@router.post("/{account_id}/research", response_model=ResearchReportOut)
-def generate_account_research_endpoint(
+@router.post(
+    "/{account_id}/research",
+    response_model=ResearchJobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def enqueue_account_research_endpoint(
     account_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
-) -> ResearchReportOut:
-    """Synchronously generate and persist an evidence-grounded AI research report."""
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> ResearchJobOut:
+    """Enqueue an asynchronous PostgreSQL-backed WorkflowRun for account research."""
     try:
-        return generate_and_persist_research(db, account_id)
+        return enqueue_account_research_job(db, account_id, idempotency_key=idempotency_key)
+    except InvalidIdempotencyKeyError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except AccountNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except AIProviderConfigurationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
-        ) from exc
-    except ResearchGenerationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.get("/{account_id}/research/jobs/{job_id}", response_model=ResearchJobOut)
+def get_account_research_job_endpoint(
+    account_id: uuid.UUID,
+    job_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> ResearchJobOut:
+    """Return account-scoped status and result summary for a background research job."""
+    try:
+        return get_account_research_job(db, account_id, job_id)
+    except (AccountNotFoundError, WorkflowJobNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.get("/{account_id}/reports", response_model=PaginatedResponse[ResearchReportOut])

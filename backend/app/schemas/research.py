@@ -109,3 +109,33 @@ class ResearchReportOut(BaseModel):
     status: str
     error_message: str | None = None
     created_at: datetime
+
+
+class ResearchJobResultSummary(BaseModel):
+    """Safe, sanitized result summary for an account_research WorkflowRun."""
+
+    research_report_id: uuid.UUID | None = None
+    failed_report_id: uuid.UUID | None = None
+    provider_name: str | None = None
+    model_name: str | None = None
+    insufficient_evidence: bool | None = None
+    cited_signal_count: int | None = None
+
+
+class ResearchJobOut(BaseModel):
+    """Account-scoped background research job status (no internal payloads or secrets)."""
+
+    job_id: uuid.UUID
+    account_id: uuid.UUID
+    workflow_type: str
+    status: str
+    attempt_count: int
+    max_attempts: int
+    total_items: int
+    processed_items: int
+    failed_items: int
+    created_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    error_message: str | None = None
+    result_summary: ResearchJobResultSummary | None = None

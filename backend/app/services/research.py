@@ -43,9 +43,26 @@ class CitationGroundingError(AIProviderOutputError):
 class ResearchGenerationError(RuntimeError):
     """Raised when AI research generation fails safely after provider/grounding checks."""
 
-    def __init__(self, message: str, *, status_code: int = 502) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 502,
+        is_transient: bool = False,
+        provider_status_code: int | None = None,
+        failed_report_id: uuid.UUID | None = None,
+        provider_name: str | None = None,
+        model_name: str | None = None,
+        precheck_gaps: list[str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.is_transient = is_transient
+        self.provider_status_code = provider_status_code
+        self.failed_report_id = failed_report_id
+        self.provider_name = provider_name
+        self.model_name = model_name
+        self.precheck_gaps = list(precheck_gaps or [])
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -177,6 +194,63 @@ def _ground_provider_output(
     )
 
 
+def persist_failed_research_report(
+    db: Session,
+    *,
+    account_id: uuid.UUID,
+    provider_name: str,
+    model_name: str,
+    error_message: str,
+    precheck_gaps: list[str] | None = None,
+    actor: str = "operator",
+    workflow_run_id: uuid.UUID | None = None,
+    error_type: str = "ResearchGenerationError",
+    commit: bool = True,
+) -> uuid.UUID:
+    """Persist a failed ResearchReport and audit entry (optionally without committing)."""
+    failed_payload = ResearchStructuredOutput(
+        summary="Research generation failed before producing a grounded report.",
+        icp_relevance="Unavailable due to AI provider or citation-validation failure.",
+        cited_signal_ids=[],
+        key_evidence=[],
+        suggested_next_actions=[],
+        insufficient_evidence=True,
+        evidence_gaps=[error_message, *(precheck_gaps or [])],
+    )
+    failed_report = ResearchReport(
+        account_id=account_id,
+        provider_name=provider_name,
+        model_name=model_name,
+        summary=failed_payload.summary,
+        icp_relevance=failed_payload.icp_relevance,
+        structured_output=failed_payload.model_dump(mode="json"),
+        cited_signal_ids=[],
+        insufficient_evidence=True,
+        status="failed",
+        error_message=error_message,
+    )
+    db.add(failed_report)
+    db.flush()
+    record_audit_log(
+        db,
+        actor=actor,
+        event_type="research_report_failed",
+        entity_type="research_report",
+        entity_id=str(failed_report.id),
+        account_id=account_id,
+        workflow_run_id=workflow_run_id,
+        details={
+            "provider_name": provider_name,
+            "model_name": model_name,
+            "error_type": error_type,
+            "error": error_message,
+        },
+    )
+    if commit:
+        db.commit()
+    return failed_report.id
+
+
 def generate_and_persist_research(
     db: Session,
     account_id: uuid.UUID,
@@ -184,6 +258,9 @@ def generate_and_persist_research(
     provider: AIProvider | None = None,
     evaluated_at: datetime | None = None,
     actor: str = "operator",
+    workflow_run_id: uuid.UUID | None = None,
+    commit: bool = True,
+    persist_failed_report: bool = True,
 ) -> ResearchReportOut:
     """Load stored account/score/ICP/signals, run AI provider, ground citations, and persist."""
     account = db.get(Account, account_id)
@@ -265,46 +342,31 @@ def generate_and_persist_research(
         raise
     except AIProviderError as exc:
         safe_error = str(exc)
-        failed_payload = ResearchStructuredOutput(
-            summary="Research generation failed before producing a grounded report.",
-            icp_relevance="Unavailable due to AI provider or citation-validation failure.",
-            cited_signal_ids=[],
-            key_evidence=[],
-            suggested_next_actions=[],
-            insufficient_evidence=True,
-            evidence_gaps=[safe_error, *precheck_gaps],
-        )
-        failed_report = ResearchReport(
-            account_id=account_id,
+        failed_report_id: uuid.UUID | None = None
+        if persist_failed_report:
+            failed_report_id = persist_failed_research_report(
+                db,
+                account_id=account_id,
+                provider_name=active_provider.provider_name,
+                model_name=active_provider.model_name,
+                error_message=safe_error,
+                precheck_gaps=precheck_gaps,
+                actor=actor,
+                workflow_run_id=workflow_run_id,
+                error_type=type(exc).__name__,
+                commit=commit,
+            )
+        http_status = 429 if exc.status_code == 429 else 502
+        raise ResearchGenerationError(
+            safe_error,
+            status_code=http_status,
+            is_transient=exc.is_transient,
+            provider_status_code=exc.status_code,
+            failed_report_id=failed_report_id,
             provider_name=active_provider.provider_name,
             model_name=active_provider.model_name,
-            summary=failed_payload.summary,
-            icp_relevance=failed_payload.icp_relevance,
-            structured_output=failed_payload.model_dump(mode="json"),
-            cited_signal_ids=[],
-            insufficient_evidence=True,
-            status="failed",
-            error_message=safe_error,
-        )
-        db.add(failed_report)
-        db.flush()
-        record_audit_log(
-            db,
-            actor=actor,
-            event_type="research_report_failed",
-            entity_type="research_report",
-            entity_id=str(failed_report.id),
-            account_id=account_id,
-            details={
-                "provider_name": active_provider.provider_name,
-                "model_name": active_provider.model_name,
-                "error_type": type(exc).__name__,
-                "error": safe_error,
-            },
-        )
-        db.commit()
-        http_status = 429 if exc.status_code == 429 else 502
-        raise ResearchGenerationError(safe_error, status_code=http_status) from exc
+            precheck_gaps=precheck_gaps,
+        ) from exc
 
     report = ResearchReport(
         account_id=account_id,
@@ -328,6 +390,7 @@ def generate_and_persist_research(
         entity_type="research_report",
         entity_id=str(report.id),
         account_id=account_id,
+        workflow_run_id=workflow_run_id,
         details={
             "provider_name": report.provider_name,
             "model_name": report.model_name,
@@ -335,7 +398,10 @@ def generate_and_persist_research(
             "insufficient_evidence": grounded.insufficient_evidence,
         },
     )
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(report)
     return ResearchReportOut.model_validate(report)
 
