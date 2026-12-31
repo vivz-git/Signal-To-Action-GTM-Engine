@@ -19,6 +19,7 @@ from app.api.routes.exports import router as exports_router
 from app.api.routes.routing_actions import router as routing_actions_router
 from app.api.routes.settings import router as settings_router
 from app.api.routes.signals import router as signals_router
+from app.api.routes.webhook_events import router as webhook_events_router
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.logging import configure_logging, get_logger
@@ -48,6 +49,7 @@ app.include_router(audit_logs_router)
 app.include_router(settings_router)
 app.include_router(routing_actions_router)
 app.include_router(exports_router)
+app.include_router(webhook_events_router)
 
 
 @app.middleware("http")

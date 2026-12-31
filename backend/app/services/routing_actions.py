@@ -26,6 +26,7 @@ from app.services.accounts import AccountNotFoundError
 from app.services.audit import record_audit_log
 from app.services.routing_rules import evaluate_routing_decision
 from app.services.settings import get_routing_rules
+from app.services.webhook_events import record_routing_action_event
 
 EVIDENCE_REVIEW_DESTINATION = "evidence-review-queue"
 PENDING_ROUTING_OWNER = "pending-routing"
@@ -162,6 +163,12 @@ def materialize_actions_from_report(
             existing_count += 1
 
     if created_actions:
+        for created_action in created_actions:
+            record_routing_action_event(
+                db,
+                action=created_action,
+                event_type="routing_action.created",
+            )
         record_audit_log(
             db,
             actor=actor,
@@ -315,6 +322,15 @@ def _review_routing_action(
             ),
             "review_notes": payload.review_notes,
         },
+    )
+    record_routing_action_event(
+        db,
+        action=action,
+        event_type=(
+            "routing_action.approved"
+            if target_status == "approved"
+            else "routing_action.dismissed"
+        ),
     )
     db.commit()
     db.refresh(action)
@@ -504,6 +520,11 @@ def route_approved_action(
         entity_id=str(action.id),
         account_id=action.account_id,
         details=audit_details,
+    )
+    record_routing_action_event(
+        db,
+        action=action,
+        event_type="routing_action.rerouted" if is_reroute else "routing_action.routed",
     )
     db.commit()
     db.refresh(action)

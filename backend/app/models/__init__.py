@@ -2,7 +2,7 @@
 
 from app.models.accounts import Account, Contact
 from app.models.intelligence import AccountScore, ResearchReport, RoutingAction, Signal
-from app.models.operations import AuditLog, WorkflowRun, WorkspaceSetting
+from app.models.operations import AuditLog, WebhookEvent, WorkflowRun, WorkspaceSetting
 
 __all__ = [
     "Account",
@@ -12,6 +12,7 @@ __all__ = [
     "ResearchReport",
     "RoutingAction",
     "Signal",
+    "WebhookEvent",
     "WorkflowRun",
     "WorkspaceSetting",
 ]

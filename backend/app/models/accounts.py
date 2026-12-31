@@ -23,7 +23,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.intelligence import AccountScore, ResearchReport, RoutingAction, Signal
-    from app.models.operations import AuditLog
+    from app.models.operations import AuditLog, WebhookEvent
 
 
 class Account(Base):
@@ -77,6 +77,9 @@ class Account(Base):
         back_populates="account", cascade="all, delete-orphan", passive_deletes=True
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(
+        back_populates="account", passive_deletes=True
+    )
+    webhook_events: Mapped[list[WebhookEvent]] = relationship(
         back_populates="account", passive_deletes=True
     )
 

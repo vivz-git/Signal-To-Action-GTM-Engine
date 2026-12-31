@@ -6,7 +6,18 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, desc, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    desc,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -14,6 +25,53 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.accounts import Account
+
+
+class WebhookEvent(Base):
+    """Persistent transactional outbox record for GTM domain events (M4-D)."""
+
+    __tablename__ = "webhook_events"
+    __table_args__ = (
+        CheckConstraint("event_version = 'v1'", name="ck_webhook_events_version"),
+        CheckConstraint(
+            "event_type IN ("
+            "'routing_action.created', "
+            "'routing_action.approved', "
+            "'routing_action.dismissed', "
+            "'routing_action.routed', "
+            "'routing_action.rerouted'"
+            ")",
+            name="ck_webhook_events_type",
+        ),
+        Index("ix_webhook_events_aggregate", "aggregate_type", "aggregate_id"),
+        Index("ix_webhook_events_account_created", "account_id", desc("created_at")),
+        Index("ix_webhook_events_created_at_desc", desc("created_at"), desc("id")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    event_version: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'v1'")
+    )
+    aggregate_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    aggregate_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    payload_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    idempotency_key: Mapped[str] = mapped_column(
+        String(160), nullable=False, unique=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    account: Mapped[Account | None] = relationship(back_populates="webhook_events")
 
 
 class WorkflowRun(Base):
