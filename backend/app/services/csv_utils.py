@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import uuid
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
 
 from fastapi import UploadFile
 from pydantic import ValidationError
@@ -112,3 +118,61 @@ def format_validation_error(exc: ValidationError) -> tuple[str | None, str]:
     loc = ".".join(str(part) for part in first.get("loc", [])) or None
     msg = first.get("msg", "Invalid value")
     return loc, msg
+
+
+_FORMULA_TRIGGER_CHARS = frozenset({"=", "+", "-", "@"})
+
+
+def _is_control_or_whitespace(ch: str) -> bool:
+    return ch.isspace() or ord(ch) < 32 or ord(ch) == 127
+
+
+def sanitize_csv_cell(value: Any) -> str:
+    """Format a scalar or structured cell safely and defend against spreadsheet formula injection.
+
+    Numeric types (int, float, Decimal) are formatted directly without modification.
+    Text values whose first character is tab/CR/LF, or whose first non-whitespace/non-control
+    character is '=', '+', '-', or '@', are prefixed with a single quote.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float, Decimal)):
+        return str(value)
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, (dict, list, tuple)):
+        text_val = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    else:
+        text_val = str(value)
+
+    if not text_val:
+        return ""
+
+    idx = 0
+    length = len(text_val)
+    while idx < length and _is_control_or_whitespace(text_val[idx]):
+        idx += 1
+
+    starts_with_tab_or_newline = text_val[0] in {"\t", "\r", "\n"}
+    first_significant_is_trigger = idx < length and text_val[idx] in _FORMULA_TRIGGER_CHARS
+    if starts_with_tab_or_newline or first_significant_is_trigger:
+        return f"'{text_val}"
+    return text_val
+
+
+def render_csv_document(
+    headers: Sequence[str],
+    rows: Iterable[Sequence[Any]],
+) -> bytes:
+    """Render headers and rows into a formula-safe UTF-8 CSV document."""
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow([sanitize_csv_cell(h) for h in headers])
+    for row in rows:
+        writer.writerow([sanitize_csv_cell(cell) for cell in row])
+    return buf.getvalue().encode("utf-8")
