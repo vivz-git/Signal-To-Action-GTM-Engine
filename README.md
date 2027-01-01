@@ -100,23 +100,6 @@ SignalPilot supports two AI providers:
 
 AI recommendations are advisory. Account scores are calculated by the backend, and recommendations require human review before routing.
 
-## Running Tests
-
-Backend:
-
-```bash
-cd backend
-uv run pytest
-```
-
-Frontend:
-
-```bash
-cd frontend
-npm test
-npm run build
-```
-
 ## Current Limitations
 
 - Buying signals are added manually or through CSV imports. Automatic live signal discovery is not yet available.
